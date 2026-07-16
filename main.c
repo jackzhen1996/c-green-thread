@@ -41,20 +41,33 @@ void yield(const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
     swapcontext(&tcbRef->thread_ctx, &schedulerRef->scheduler_ctx);
 }
 
+void iterate_with_yield(const int id, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
+    for (int i = 0; i < 1000; i ++) {
+        if (i > 0 && i % 100 == 0) {
+            printf("reached %d in loop in gthread %d, yielding to a different gthread\n", i, id);
+            yield(schedulerRef, tcbRef);
+        }
+    }
+    printf("finished iteration in gthread %d \n", id);
+}
+
 void thread_func(const int id, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
     tcbRef->state = RUNNING;
     printf("running in green thread with id %d\n", id);
 
-    printf("doing alot work 1 in green thread with id %d\n", id);
-    yield(schedulerRef, tcbRef);
+    // printf("doing alot work 1 in green thread with id %d\n", id);
+    // yield(schedulerRef, tcbRef);
+    //
+    // printf("doing alot work 2 in green thread with id %d\n", id);
+    // yield(schedulerRef, tcbRef);
+    //
+    // printf("finished running in green thread with id %d\n", id);
 
-    printf("doing alot work 2 in green thread with id %d\n", id);
-    yield(schedulerRef, tcbRef);
-
-    printf("finished running in green thread with id %d\n", id);
+    iterate_with_yield(id, schedulerRef, tcbRef);
     tcbRef->state = DONE;
 }
 
+// Use this to modify the actual state of the thread local globals
 void trampoline(void) {
     ThreadControlBlock *currentTcb = currentRunningThreadRef;
     currentTcb->thread_func(currentTcb->id, globalSchedulerRef, currentTcb);
@@ -154,9 +167,9 @@ int main(void) {
 
     // Green threads context switching in each of the OS threads
     pthread_create(&t1, NULL, SetupSchedulerAndThreads, (void*)2);
-    pthread_create(&t2, NULL, SetupSchedulerAndThreads, (void*)3);
+    // pthread_create(&t2, NULL, SetupSchedulerAndThreads, (void*)3);
 
     pthread_join(t1, NULL);
-    pthread_join(t2, NULL);
+    // pthread_join(t2, NULL);
     return 0;
 }
