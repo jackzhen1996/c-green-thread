@@ -88,10 +88,6 @@ Scheduler *CreateScheduler() {
     return schedulerRef;
 }
 
-void AddTcbToScheduler(Scheduler *schedulerRef, ThreadControlBlock *tRef, int index) {
-    schedulerRef->gthread[index] = tRef;
-    schedulerRef->numThreads += 1;
-}
 
 // Attach this to every OS thread
 void RunRoundRobinScheduler(Scheduler *schedulerRef) {
@@ -159,22 +155,6 @@ int main(void) {
     // Green threads context switching in each of the OS threads
     pthread_create(&t1, NULL, SetupSchedulerAndThreads, (void*)2);
     pthread_create(&t2, NULL, SetupSchedulerAndThreads, (void*)3);
-
-    // Scheduler *s = CreateScheduler();
-    // globalSchedulerRef = s;
-    //
-    // CreateThreads(s, 3);
-
-    // ThreadControlBlock t1;
-    // CreateTcb(1, &t1, &s);
-    //
-    // ThreadControlBlock t2;
-    // CreateTcb(2, &t2, &s);
-    //
-    // AddTcbToScheduler(&s, &t1,0);
-    // AddTcbToScheduler(&s, &t2,1);
-
-    // RunRoundRobinScheduler(s);
 
     pthread_join(t1, NULL);
     pthread_join(t2, NULL);
