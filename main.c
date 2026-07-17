@@ -26,7 +26,6 @@ typedef struct ThreadControlBlock{
 } ThreadControlBlock;
 
 typedef struct Scheduler{
-    // start with 2 green threads
     ThreadControlBlock **gthread;
     ucontext_t scheduler_ctx;
     int numThreads;
@@ -129,6 +128,7 @@ Scheduler *CreateSchedulerWithSize(int numThreads) {
     Scheduler *schedulerRef = malloc(sizeof(Scheduler));
     ucontext_t newSchedulerCtx = {};
     Scheduler newScheduler = {.scheduler_ctx = newSchedulerCtx};
+    // Just allocate space for more threads not actually creating threads
     newScheduler.gthread = malloc(numThreads * sizeof(ThreadControlBlock*));
     *schedulerRef = newScheduler;
     return schedulerRef;
