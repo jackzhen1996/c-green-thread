@@ -32,6 +32,8 @@ typedef struct Scheduler{
     int numThreads;
 } Scheduler;
 
+typedef void(*ThreadFunc)(int, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef);
+
 // Globals local to OS threads
 __thread Scheduler *globalSchedulerRef;
 __thread ThreadControlBlock *currentRunningThreadRef;
@@ -41,9 +43,12 @@ void yield(const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
     swapcontext(&tcbRef->thread_ctx, &schedulerRef->scheduler_ctx);
 }
 
-void iterate_with_yield(const int id, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
+
+// Thread workloads
+void thread_func_with_iteration(const int id, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
+    printf("running in green thread with id %d\n", id);
     for (int i = 0; i < 1000; i ++) {
-        if (i > 0 && i % 100 == 0) {
+        if (i > 0 && i % 500 == 0) {
             printf("reached %d in loop in gthread %d, yielding to a different gthread\n", i, id);
             yield(schedulerRef, tcbRef);
         }
@@ -52,25 +57,24 @@ void iterate_with_yield(const int id, const Scheduler *schedulerRef, ThreadContr
 }
 
 void thread_func(const int id, const Scheduler *schedulerRef, ThreadControlBlock *tcbRef) {
-    tcbRef->state = RUNNING;
     printf("running in green thread with id %d\n", id);
 
-    // printf("doing alot work 1 in green thread with id %d\n", id);
-    // yield(schedulerRef, tcbRef);
-    //
-    // printf("doing alot work 2 in green thread with id %d\n", id);
-    // yield(schedulerRef, tcbRef);
-    //
-    // printf("finished running in green thread with id %d\n", id);
+    printf("doing alot work 1 in green thread with id %d\n", id);
+    yield(schedulerRef, tcbRef);
 
-    iterate_with_yield(id, schedulerRef, tcbRef);
-    tcbRef->state = DONE;
+    printf("doing alot work 2 in green thread with id %d\n", id);
+    yield(schedulerRef, tcbRef);
+
+    printf("finished running in green thread with id %d\n", id);
 }
 
 // Use this to modify the actual state of the thread local globals
-void trampoline(void) {
+void trampoline() {
     ThreadControlBlock *currentTcb = currentRunningThreadRef;
+
+    currentTcb->state = RUNNING;
     currentTcb->thread_func(currentTcb->id, globalSchedulerRef, currentTcb);
+    currentTcb->state = DONE;
 }
 
 ThreadControlBlock *CreateTcb(int id, ThreadControlBlock *ref, Scheduler *schedulerRef) {
@@ -93,10 +97,39 @@ ThreadControlBlock *CreateTcb(int id, ThreadControlBlock *ref, Scheduler *schedu
     return ref;
 }
 
+ThreadControlBlock *CreateTcbWithFunc(int id, ThreadControlBlock *ref, Scheduler *schedulerRef, ThreadFunc threadFunc) {
+    char *stack = malloc(STACK_SIZE);
+
+    ref->id = id;
+    ref->state = READY;
+    // This could be whatever function we want the green threads to execute
+    ref->thread_func = threadFunc;
+    ref->stackHandle = stack;
+
+    // getContext and makeContext on the actual TCB struct
+    getcontext(&ref->thread_ctx);
+    ref->thread_ctx.uc_stack.ss_sp = stack;
+    ref->thread_ctx.uc_stack.ss_size = STACK_SIZE;
+    // Thread context to resume to
+    ref->thread_ctx.uc_link = &schedulerRef->scheduler_ctx;
+    makecontext(&ref->thread_ctx, trampoline, 0);
+
+    return ref;
+}
+
 Scheduler *CreateScheduler() {
     Scheduler *schedulerRef = malloc(sizeof(Scheduler));
     ucontext_t newSchedulerCtx = {};
     Scheduler newScheduler = {.scheduler_ctx = newSchedulerCtx};
+    *schedulerRef = newScheduler;
+    return schedulerRef;
+}
+
+Scheduler *CreateSchedulerWithSize(int numThreads) {
+    Scheduler *schedulerRef = malloc(sizeof(Scheduler));
+    ucontext_t newSchedulerCtx = {};
+    Scheduler newScheduler = {.scheduler_ctx = newSchedulerCtx};
+    newScheduler.gthread = malloc(numThreads * sizeof(ThreadControlBlock*));
     *schedulerRef = newScheduler;
     return schedulerRef;
 }
@@ -126,15 +159,15 @@ void RunRoundRobinScheduler(Scheduler *schedulerRef) {
         // Pause execution of main thread, context switch/resume to this particular thread's execution, if the execution
         // was not done already
         swapcontext(&schedulerRef->scheduler_ctx, &t->thread_ctx);
+
         // Basically this is main thread
-        printf("back to scheduler context\n");
+        // printf("back to scheduler context\n");
         if (t->state == DONE) {
             numThreads -= 1;
         }
-
-        sleep(0.1);
         i ++;
     }
+
     // all threads done executing, clean up heap
     for (int j = 0; j < schedulerRef->numThreads; j ++) {
         free(schedulerRef->gthread[j]->stackHandle);
@@ -153,6 +186,17 @@ void CreateThreads(Scheduler *schedulerRef, int numThreads) {
     }
 }
 
+ThreadControlBlock* CreateSingleGthread(ThreadFunc threadFunc) {
+    int numThreads = globalSchedulerRef->numThreads;
+    int nextThreadIndex = numThreads;
+
+    globalSchedulerRef->gthread[nextThreadIndex] = malloc(sizeof(ThreadControlBlock));
+    CreateTcbWithFunc(nextThreadIndex, globalSchedulerRef->gthread[nextThreadIndex], globalSchedulerRef, threadFunc);
+    globalSchedulerRef->numThreads += 1;
+
+    return globalSchedulerRef->gthread[nextThreadIndex];
+}
+
 void* SetupSchedulerAndThreads(void* numThreads) {
     Scheduler *s = CreateScheduler();
     globalSchedulerRef = s;
@@ -162,14 +206,27 @@ void* SetupSchedulerAndThreads(void* numThreads) {
     free(s);
 }
 
-int main(void) {
-    pthread_t t1, t2;
 
+int main(void) {
+    // pthread_t t1, t2;
+
+    // Parallel OS thread scheduling
     // Green threads context switching in each of the OS threads
-    pthread_create(&t1, NULL, SetupSchedulerAndThreads, (void*)2);
+    // pthread_create(&t1, NULL, SetupSchedulerAndThreads, (void*)2);
     // pthread_create(&t2, NULL, SetupSchedulerAndThreads, (void*)3);
 
-    pthread_join(t1, NULL);
+    // pthread_join(t1, NULL);
     // pthread_join(t2, NULL);
+
+    // Single OS thread scheduling/concurrent executions
+    Scheduler *s = CreateSchedulerWithSize(10);
+    globalSchedulerRef = s;
+
+    ThreadControlBlock *t1 = CreateSingleGthread(thread_func_with_iteration);
+    ThreadControlBlock *t2  = CreateSingleGthread(thread_func);
+
+    RunRoundRobinScheduler(s);
+
+    free(s);
     return 0;
 }
