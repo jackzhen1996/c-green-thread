@@ -136,15 +136,13 @@ Scheduler *CreateSchedulerWithSize(int numThreads) {
 
 
 // Attach this to every OS thread
+// Basically picks a free thread and let it run its function, until the thread decides to yield back control to main
+// thread, at that point, go find the next free thread. Thus achieving concurrency
 void RunRoundRobinScheduler(Scheduler *schedulerRef) {
     int i = 0;
     int numThreads = schedulerRef->numThreads;
 
     while (numThreads > 0) {
-        // pick thread to switch context to
-        // let it run for 1 second
-        // switch context back to scheduler ( yield )
-
         if (i == schedulerRef->numThreads) {
             i = 0;
         }
